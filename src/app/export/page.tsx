@@ -1,10 +1,12 @@
+import { UmailStatus } from "@/components/UmailStatus";
 import { umailTemplate } from "@/lib/draft";
 import { listLeads } from "@/lib/leads";
+import { readUmailAccount } from "@/lib/umail";
 
 export const dynamic = "force-dynamic";
 
 export default async function ExportPage() {
-  const leads = await listLeads();
+  const [leads, umail] = await Promise.all([listLeads(), readUmailAccount()]);
   const ready = leads.filter(
     (lead) => lead.email && lead.status !== "skip" && lead.status !== "sent" && lead.status !== "replied",
   );
@@ -12,6 +14,7 @@ export default async function ExportPage() {
 
   return (
     <main>
+      <UmailStatus check={umail} />
       <section className="card" style={{ marginBottom: 16 }}>
         <h2 style={{ marginTop: 0 }}>导出给 U-MAIL</h2>
         <p className="muted sans">

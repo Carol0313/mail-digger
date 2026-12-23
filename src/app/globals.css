@@ -192,8 +192,30 @@ textarea { min-height: 180px; resize: vertical; }
 
 .error { color: #8d2f2f; }
 
+.facts {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+  margin: 0;
+}
+
+.facts div {
+  min-width: 0;
+}
+
+.facts dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.facts dd {
+  margin: 4px 0 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 800px) {
-  .grid, .row { grid-template-columns: 1fr; }
+  .grid, .row, .facts { grid-template-columns: 1fr; }
   .topbar { align-items: flex-start; flex-direction: column; }
   table, thead, tbody, th, td, tr { display: block; }
   thead { display: none; }

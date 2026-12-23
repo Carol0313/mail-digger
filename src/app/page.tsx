@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { LeadTable } from "@/components/LeadTable";
+import { UmailStatus } from "@/components/UmailStatus";
 import { listLeads } from "@/lib/leads";
+import { readUmailAccount } from "@/lib/umail";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const leads = await listLeads();
+  const [leads, umail] = await Promise.all([listLeads(), readUmailAccount()]);
   const count = (status: string) => leads.filter((lead) => lead.status === status).length;
   const todo = leads.filter((lead) => lead.status === "new" || lead.status === "ready").slice(0, 8);
 
@@ -17,6 +19,8 @@ export default async function HomePage() {
         <div className="stat"><span className="muted sans">可发送</span><b>{count("ready")}</b></div>
         <div className="stat"><span className="muted sans">已发送</span><b>{count("sent")}</b></div>
       </section>
+
+      <UmailStatus check={umail} />
 
       <section className="card" style={{ marginBottom: 16 }}>
         <h2 style={{ marginTop: 0 }}>今天怎么用</h2>
