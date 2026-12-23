@@ -1,7 +1,11 @@
-import { NextResponse } from "next/server";
 import { buildGreeting } from "@/lib/draft";
+import { privateJson, requireViewer } from "@/lib/viewer";
+
+export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const denied = await requireViewer(request);
+  if (denied) return denied;
   const body = await request.json();
   const draft = buildGreeting({
     company: String(body.company ?? ""),
@@ -10,5 +14,5 @@ export async function POST(request: Request) {
     fit_reason: String(body.fit_reason ?? ""),
     website: String(body.website ?? ""),
   });
-  return NextResponse.json(draft);
+  return privateJson(draft);
 }

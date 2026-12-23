@@ -7,7 +7,7 @@
     "build": "next build && node scripts/migrate.mjs",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --experimental-strip-types --test scripts/test-umail.mjs"
+    "test": "node --experimental-strip-types --test scripts/test-umail.mjs scripts/test-safety.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",

@@ -1,6 +1,9 @@
 import { lookup } from "node:dns/promises";
+import http from "node:http";
+import https from "node:https";
 import { isIP } from "node:net";
 import { domainFromWebsite, normalizeWebsite } from "./domain";
+import { isPrivateAddress } from "./public-address";
 
 const MAX_BYTES = 1_500_000;
 const TIMEOUT_MS = 8000;
@@ -17,7 +20,7 @@ export type LookupResult = {
 export async function lookupPublicSite(rawWebsite: string): Promise<LookupResult> {
   const website = normalizeWebsite(rawWebsite);
   const start = new URL(website);
-  await assertPublicUrl(start);
+  await resolvePublicUrl(start);
 
   const origin = start.origin;
   const candidates = unique([
@@ -66,36 +69,27 @@ export async function lookupPublicSite(rawWebsite: string): Promise<LookupResult
 async function fetchPublicHtml(rawUrl: string): Promise<string> {
   let current = new URL(rawUrl);
   for (let hop = 0; hop < 4; hop += 1) {
-    await assertPublicUrl(current);
-    const response = await fetch(current, {
-      redirect: "manual",
-      headers: {
-        "user-agent": "DYPacksMailDigger/0.1 (+https://dypacks.com; public contact lookup)",
-        accept: "text/html,application/xhtml+xml",
-      },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    const pinned = await resolvePublicUrl(current);
+    const response = await requestPinned(current, pinned);
 
     if ([301, 302, 303, 307, 308].includes(response.status)) {
-      const location = response.headers.get("location");
+      const location = headerValue(response.headers.location);
       if (!location) throw new Error("redirect without location");
       current = new URL(location, current);
       continue;
     }
 
-    if (!response.ok) throw new Error(`status ${response.status}`);
-    const contentType = response.headers.get("content-type") ?? "";
+    if (response.status < 200 || response.status >= 300) throw new Error(`status ${response.status}`);
+    const contentType = headerValue(response.headers["content-type"]);
     if (!contentType.includes("text/html") && !contentType.includes("application/xhtml")) {
       throw new Error("not html");
     }
-    const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.byteLength > MAX_BYTES) throw new Error("page too large");
-    return buffer.toString("utf8");
+    return response.body.toString("utf8");
   }
   throw new Error("too many redirects");
 }
 
-async function assertPublicUrl(url: URL) {
+async function resolvePublicUrl(url: URL): Promise<{ address: string; family: 4 | 6 }> {
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new Error("只支持公开的 http 或 https 页面。");
   }
@@ -103,26 +97,90 @@ async function assertPublicUrl(url: URL) {
   if (url.port && url.port !== "80" && url.port !== "443") {
     throw new Error("只检查网站的普通页面。");
   }
-  const host = url.hostname.toLowerCase();
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) {
     throw new Error("只能查找公开网站。");
   }
-  const addresses = isIP(host) ? [host] : (await lookup(host, { all: true })).map((item) => item.address);
-  if (addresses.length === 0 || addresses.some(isPrivateAddress)) {
+
+  const found = isIP(host)
+    ? [{ address: host, family: isIP(host) }]
+    : await lookup(host, { all: true, verbatim: true });
+  if (found.length === 0 || found.some((item) => isPrivateAddress(item.address))) {
     throw new Error("只能查找公开网站。");
   }
+  const chosen = found[0];
+  return { address: chosen.address, family: chosen.family === 6 ? 6 : 4 };
 }
 
-function isPrivateAddress(address: string): boolean {
-  const ip = address.toLowerCase();
-  if (ip === "::1" || ip === "0.0.0.0") return true;
-  if (ip.startsWith("127.") || ip.startsWith("10.") || ip.startsWith("192.168.") || ip.startsWith("169.254.")) {
-    return true;
-  }
-  if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(ip)) return true;
-  if (ip.startsWith("fc") || ip.startsWith("fd") || ip.startsWith("fe80:")) return true;
-  return false;
+function requestPinned(
+  url: URL,
+  pinned: { address: string; family: 4 | 6 },
+): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }> {
+  const transport = url.protocol === "https:" ? https : http;
+  return new Promise((resolve, reject) => {
+    const request = transport.request(
+      {
+        protocol: url.protocol,
+        hostname: pinned.address,
+        family: pinned.family,
+        servername: url.hostname.replace(/^\[|\]$/g, ""),
+        port: url.port || (url.protocol === "https:" ? 443 : 80),
+        path: `${url.pathname}${url.search}`,
+        method: "GET",
+        headers: {
+          host: url.host,
+          "user-agent": "DYPacksMailDigger/0.1 (+https://dypacks.com; public contact lookup)",
+          accept: "text/html,application/xhtml+xml",
+        },
+        timeout: TIMEOUT_MS,
+      },
+      (response) => {
+        const remote = response.socket.remoteAddress ?? "";
+        if (!remote || isPrivateAddress(remote) || normalizeAddress(remote) !== normalizeAddress(pinned.address)) {
+          response.destroy();
+          reject(new Error("只能查找公开网站。"));
+          return;
+        }
+
+        const chunks: Buffer[] = [];
+        let size = 0;
+        response.on("data", (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > MAX_BYTES) {
+            response.destroy();
+            reject(new Error("page too large"));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        response.on("end", () => {
+          resolve({
+            status: response.statusCode ?? 0,
+            headers: response.headers,
+            body: Buffer.concat(chunks),
+          });
+        });
+        response.on("error", reject);
+      },
+    );
+    request.on("timeout", () => {
+      request.destroy();
+      reject(new Error("timeout"));
+    });
+    request.on("error", reject);
+    request.end();
+  });
 }
+
+function normalizeAddress(address: string): string {
+  return address.toLowerCase().replace(/^::ffff:/, "");
+}
+
+function headerValue(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0] ?? "";
+  return value ?? "";
+}
+
 
 function extractEmails(html: string): string[] {
   const found = new Set<string>();

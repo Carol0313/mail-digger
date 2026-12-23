@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { safeHttpUrl } from "@/lib/domain";
 import { INDUSTRIES, STATUS_LABEL, STATUSES, type Lead } from "@/lib/types";
 
 export function LeadEditor({ lead }: { lead: Lead }) {
@@ -51,8 +52,10 @@ export function LeadEditor({ lead }: { lead: Lead }) {
     <main className="card">
       <h2 style={{ marginTop: 0 }}>{form.company}</h2>
       <p className="sans muted">
-        {form.website && <a href={form.website} target="_blank" rel="noreferrer">{form.website}</a>}
-        {form.email_source && <> · 邮箱来源 <a href={form.email_source} target="_blank" rel="noreferrer">{form.email_source}</a></>}
+        {safeHttpUrl(form.website) && <a href={safeHttpUrl(form.website)} target="_blank" rel="noreferrer">{form.website}</a>}
+        {form.website && !safeHttpUrl(form.website) && <span>{form.website}</span>}
+        {safeHttpUrl(form.email_source) && <> · 邮箱来源 <a href={safeHttpUrl(form.email_source)} target="_blank" rel="noreferrer">{form.email_source}</a></>}
+        {form.email_source && !safeHttpUrl(form.email_source) && <> · 邮箱来源 {form.email_source}</>}
       </p>
       <div className="form">
         <div className="row">

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { sql } from "./db";
-import { domainFromWebsite, normalizeWebsite } from "./domain";
+import { domainFromWebsite, normalizeWebsite, safeHttpUrl } from "./domain";
 import { buildGreeting } from "./draft";
 import type { Lead, LeadInput, LeadStatus } from "./types";
 import { STATUSES } from "./types";
@@ -159,7 +159,7 @@ function normalizeInput(input: Partial<LeadInput>): LeadInput & { domain: string
     industry: (input.industry ?? "").trim(),
     contact_name: (input.contact_name ?? "").trim(),
     email: (input.email ?? "").trim().toLowerCase(),
-    email_source: (input.email_source ?? "").trim(),
+    email_source: safeSource(input.email_source ?? ""),
     phone: (input.phone ?? "").trim(),
     instagram: (input.instagram ?? "").trim(),
     facebook: (input.facebook ?? "").trim(),
@@ -177,9 +177,13 @@ function normalizeInput(input: Partial<LeadInput>): LeadInput & { domain: string
 }
 
 function safeWebsite(raw: string): string {
-  try {
-    return normalizeWebsite(raw);
-  } catch {
-    return raw.trim();
-  }
+  return normalizeWebsite(raw);
+}
+
+function safeSource(raw: string): string {
+  const value = raw.trim();
+  if (!value) return "";
+  const safe = safeHttpUrl(value);
+  if (!safe) throw new Error("邮箱来源只能是公开的 http 或 https 页面。");
+  return safe;
 }

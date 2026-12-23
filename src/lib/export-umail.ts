@@ -61,8 +61,9 @@ export function reviewCsv(leads: Lead[]): string {
   return `\uFEFF${[header.join(","), ...rows].join("\n")}`;
 }
 
-function csvCell(value: string): string {
-  const text = value ?? "";
+export function csvCell(value: string): string {
+  let text = value ?? "";
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
   if (/[",\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
   return text;
 }

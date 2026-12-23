@@ -1,21 +1,25 @@
-import { NextResponse } from "next/server";
 import { createLead, listLeads } from "@/lib/leads";
+import { privateJson, requireViewer } from "@/lib/viewer";
 
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
+  const denied = await requireViewer(request);
+  if (denied) return denied;
   const status = new URL(request.url).searchParams.get("status") ?? undefined;
   const leads = await listLeads(status);
-  return NextResponse.json({ leads });
+  return privateJson({ leads });
 }
 
 export async function POST(request: Request) {
+  const denied = await requireViewer(request);
+  if (denied) return denied;
   try {
     const body = await request.json();
     const lead = await createLead(body);
-    return NextResponse.json({ lead }, { status: 201 });
+    return privateJson({ lead }, 201);
   } catch (error) {
-    return NextResponse.json({ error: messageOf(error) }, { status: 400 });
+    return privateJson({ error: messageOf(error) }, 400);
   }
 }
 
